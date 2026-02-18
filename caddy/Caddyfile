@@ -1,0 +1,37 @@
+{
+	# email your.email@domain.tld # Optional
+	# admin off # Uncomment if you dont want to use remote administration
+}
+
+# Main domain
+domain.tld { # TOCHG
+	# Serves .well-known from the caddy/static folder
+	# its possible to do it directly with c10y if wanted
+	handle_path /.well-known/matrix/* {
+		# CORS headers, to allow web clients to use our instance.
+		header * {
+			Access-Control-Allow-Origin "*"
+            Access-Control-Allow-Methods "GET, POST, OPTIONS"
+            Access-Control-Allow-Headers "Authorization"
+            Content-Type "application/json"
+		}
+
+		root * /static/well-known/matrix
+		file_server
+	}
+
+	encode
+	reverse_proxy homeserver:6167
+}
+
+# LiveKit domain
+livekit.domain.tld { # TOCHG
+	# Routes requests for the token services
+	@jwt path /sfu/get* /healthz* /get_token*
+	route @jwt {
+		reverse_proxy rtc-jwt:8081
+	}
+
+	# Routes all other requests to the livekit server
+	reverse_proxy rtc-livekit:7880
+}

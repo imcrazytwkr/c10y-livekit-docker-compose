@@ -1,0 +1,80 @@
+services:
+  # Caddy is our reverse proxy and HTTPS manager. It will automatically retreive SSL
+  # certificats from LetsEncrypt and dispatch requests to the right docker.
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    hostname: caddy
+    networks:
+      matrix_net:
+        ipv4_address: 10.10.10.10
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/upd
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+      - ./caddy/static:/static:ro
+  
+  # Unbound is our local DNS resolver. We use it to cache DNS requests of our homeserver 
+  # to reduce bandwidth and workload on upstream resolvers (such as Google's DNS or Cloudfare's).
+  unbound:
+    image: madnuttah/unbound:latest
+    hostname: unbound
+    restart: unless-stopped
+    env_file: ./unbound/.env
+    networks:
+      matrix_net:
+        ipv4_address: 10.10.10.20
+    volumes:
+      - ./unbound/unbound.conf:/usr/local/unbound/unbound.conf:rw
+      - ./unbound/unbound.log:/var/log/unbound.log:rw
+      - /etc/localtime:/etc/localtime:ro
+
+  # Our matrix home server, using Continuwuity.
+  homeserver:
+    # If you are using an old CPU (older than 15y), remove the "-maxperf".
+    image: forgejo.ellis.link/continuwuation/continuwuity:latest-maxperf
+    restart: unless-stopped
+    hostname: homeserver
+    env_file: ./homeserver/.env
+    networks:
+      matrix_net:
+        ipv4_address: 10.10.10.30
+    volumes:
+      - ./homeserver/database:/var/lib/continuwuity
+      - ./homeserver/continuwuity.toml:/etc/continuwuity.toml
+      - ./homeserver/resolv.conf:/etc/resolv.conf:ro
+
+  # Our MatrixRTC token service.
+  rtc-jwt:
+    image: ghcr.io/element-hq/lk-jwt-service:latest
+    restart: unless-stopped
+    hostname: rtc-jwt
+    env_file: ./rtc-jwt/.env
+    networks:
+      matrix_net:
+        ipv4_address: 10.10.10.40
+  # Our MatrixRTC server.
+  rtc-livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    hostname: rtc-livekit
+    command: --config /etc/livekit.yaml
+    volumes: 
+      - ./rtc-livekit/livekit.yaml:/etc/livekit.yaml:ro
+    networks:
+      matrix_net:
+        ipv4_address: 10.10.10.50
+    ports:
+      - 7881:7881
+      - 50100-50200:50100-50200/udp
+
+networks:
+  matrix_net:
+    ipam:
+      driver: default
+      config:
+        - subnet: "10.10.10.0/24"
